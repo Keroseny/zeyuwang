@@ -3798,7 +3798,8 @@ if(location.protocol==='file:'){
     {id:'MI26061501',address:'Via Varesina 71, 20156 Milan',coords:[45.497818601084,9.144981414613]},
     {id:'MI26062101',address:'Via Guglielmo Marconi 5, 20099 Sesto San Giovanni MI',coords:[45.533506020686,9.230615379862]},
     {id:'MI26062201',images:['MI26062201','MI26062202'],address:'Via Tavazzano, 20155 Milano MI',coords:[45.4921921,9.1480564]},
-    {id:'MI26091601',address:'Via Bordighera 49, 20142 Milan',coords:[45.438173379802,9.17370336038]}
+    {id:'MI26091601',address:'Via Bordighera 49, 20142 Milan',coords:[45.438173379802,9.17370336038]},
+    {id:'MI26112501',address:'Largo Tazio Nuvolari 2, 20142 Milan, Italy',coordinatePrecision:'square',coords:[45.44257,9.16808],localAsset:true}
   ];
   const root=document.getElementById('project-page-bici'),strip=document.getElementById('bici-strip'),stage=root.querySelector('.bici-stage'),status=document.getElementById('bici-map-status');
   const reduce=matchMedia('(prefers-reduced-motion: reduce)');
@@ -3812,7 +3813,7 @@ if(location.protocol==='file:'){
   records.forEach(r=>{const key=archiveKey(r.id),images=r.images||[r.id];if(groups.has(key)){groups.get(key).images.push(...images);}else{groups.set(key,{...r,archiveId:key,images:[...images]});}});
   records.splice(0,records.length,...groups.values());
   records.forEach(r=>{r.images=[...new Set(r.images)].sort();});
-  records.forEach(r=>{r.images=r.images||[r.id];r.date=parseDate(r.id).toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric',timeZone:'UTC'});r.srcs=r.images.map(id=>'https://raw.githubusercontent.com/Keroseny/zeyuwang/main/images/bici/'+id+'.jpg');});
+  records.forEach(r=>{r.images=r.images||[r.id];r.date=parseDate(r.id).toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric',timeZone:'UTC'});r.srcs=r.images.map(id=>(r.localAsset?(location.protocol==='file:'?'../images/bici/':'/images/bici/'):'https://raw.githubusercontent.com/Keroseny/zeyuwang/main/images/bici/')+id+'.jpg');});
   function markerOffset(record){const peers=records.filter(r=>r.coords[0]===record.coords[0]&&r.coords[1]===record.coords[1]);return [(peers.indexOf(record)-(peers.length-1)/2)*36,0];}
   function active(){return root.style.display==='block';}
   function params(){return new URLSearchParams(location.protocol==='file:'?(location.hash.split('?')[1]||''):location.search);}
