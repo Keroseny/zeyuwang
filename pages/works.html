@@ -534,10 +534,16 @@ footer {
 .project-page-poster-wrap img {
   width:100%;
   display:block;
-  opacity:0.06;
-  transition:opacity .4s;
+  opacity:1;
+  transition:opacity .4s, transform .3s ease;
 }
-.project-page-poster-wrap img:hover { opacity:1; }
+@media (hover:hover) and (pointer:fine) {
+  .project-page-poster-wrap img:hover { transform:scale(1.035); }
+}
+@media (prefers-reduced-motion:reduce) {
+  .project-page-poster-wrap img { transition:opacity .4s; }
+  .project-page-poster-wrap img:hover { transform:none; }
+}
 .project-page-title {
   font-size:clamp(1.6rem,3vw,2.8rem); font-weight:700;
   letter-spacing:-0.02em; margin-bottom:.4rem;
