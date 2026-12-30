@@ -1294,17 +1294,17 @@ a.project-card {display:block;color:inherit;text-decoration:none;}
 
 /* The same point cloud travels between the hero and the About portrait area. */
 
-#home-cloud-layer #hero-canvas { transform-origin:center center; transition:transform 1.05s cubic-bezier(.22,1,.36,1); }
+#home-cloud-layer :is(#hero-canvas,#hero-canvas-fallback) { transform-origin:center center; transition:transform 1.05s cubic-bezier(.22,1,.36,1); }
 body.cloud-in-about #home-cloud-layer { z-index:49; }
 @media(min-width:901px) {
-  body.cloud-at-portrait #home-cloud-layer #hero-canvas {
+  body.cloud-at-portrait #home-cloud-layer :is(#hero-canvas,#hero-canvas-fallback) {
     transform:translate3d(calc(min(50vw, 700px) - 2.5rem - 130px),0,0);
   }
 }
-@media (prefers-reduced-motion:reduce) { #home-cloud-layer #hero-canvas { transition:none; } }
+@media (prefers-reduced-motion:reduce) { #home-cloud-layer :is(#hero-canvas,#hero-canvas-fallback) { transition:none; } }
 /* One fixed WebGL layer shared by the main-page sections. */
 #home-cloud-layer {position:fixed;inset:0;z-index:0;overflow:hidden;pointer-events:none;visibility:hidden;}
-#home-cloud-layer #hero-canvas {position:absolute;inset:0;width:100%;height:100%;pointer-events:none;transform:translateZ(0);}
+#home-cloud-layer :is(#hero-canvas,#hero-canvas-fallback) {position:absolute;inset:0;width:100%;height:100%;pointer-events:none;transform:translateZ(0);}
 body.home-cloud-visible #home-cloud-layer {visibility:visible;}
 body.home-cloud-interactive #home-cloud-layer #hero-canvas {pointer-events:auto;}
 #main-page {position:relative;z-index:1;pointer-events:none;}
@@ -3181,8 +3181,28 @@ if(location.protocol==='file:'){
     heroVisible=(mainVisible || aboutMode) && !blocked;
     syncLoop();
   }
-  var gl = canvas.getContext('webgl',{antialias:true,alpha:true}) || canvas.getContext('experimental-webgl',{antialias:true,alpha:true});
-  if(!gl) return;
+  var gl=null, ctx2d=null, surface=canvas;
+  try { gl=canvas.getContext('webgl',{antialias:true,alpha:true}) || canvas.getContext('experimental-webgl',{antialias:true,alpha:true}); } catch(e) {}
+  function useCanvasFallback(){
+    gl=null;
+    if(ctx2d)return;
+    var backup=document.createElement('canvas');
+    backup.id='hero-canvas-fallback';
+    backup.setAttribute('aria-hidden','true');
+    ctx2d=backup.getContext('2d',{alpha:true});
+    if(!ctx2d)return;
+    layer.insertBefore(backup,canvas);
+    surface=backup;
+    layer.dataset.renderer='canvas2d';
+    if(W&&H){backup.width=W;backup.height=H;}
+    canvas.addEventListener('webglcontextrestored',function(){/* Keep the stable CPU renderer for this visit. */},{once:true});
+  }
+  if(!gl)useCanvasFallback();
+  else layer.dataset.renderer='webgl';
+  if(!gl&&!ctx2d)return;
+  canvas.addEventListener('webglcontextlost',function(e){
+    e.preventDefault();useCanvasFallback();refreshScene();
+  });
 
   var W, H, renderPixelRatio = 1;
   function resize(){
@@ -3192,7 +3212,8 @@ if(location.protocol==='file:'){
     renderPixelRatio = Math.min(window.devicePixelRatio || 1, 2, 1600 / cssWidth);
     W = canvas.width = Math.round(cssWidth * renderPixelRatio);
     H = canvas.height = Math.round(cssHeight * renderPixelRatio);
-    gl.viewport(0,0,W,H);
+    if(surface!==canvas){surface.width=W;surface.height=H;}
+    if(gl)gl.viewport(0,0,W,H);
     if(typeof syncLoop==='function' && typeof raf==='number')refreshScene();
   }
   resize();
@@ -3257,12 +3278,17 @@ if(location.protocol==='file:'){
 
   function mkShader(type, src){
     var s = gl.createShader(type);
-    gl.shaderSource(s,src); gl.compileShader(s); return s;
+    gl.shaderSource(s,src); gl.compileShader(s);
+    if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw new Error('Point cloud shader initialization failed');
+    return s;
   }
-  var prog = gl.createProgram();
+  var prog, aOrig,aDrift,aPhase,aSize,aFreed,uMVP,uTime,uBreath,uFocusDepth,uRenderPixelRatio,uMobile;
+  if(gl)try{
+  prog = gl.createProgram();
   gl.attachShader(prog, mkShader(gl.VERTEX_SHADER, VS));
   gl.attachShader(prog, mkShader(gl.FRAGMENT_SHADER, FS));
   gl.linkProgram(prog);
+  if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw new Error('Point cloud program initialization failed');
   gl.useProgram(prog);
 
   var aOrig  = gl.getAttribLocation(prog,'aOrig');
@@ -3276,6 +3302,8 @@ if(location.protocol==='file:'){
   var uFocusDepth=gl.getUniformLocation(prog,'uFocusDepth');
   var uRenderPixelRatio=gl.getUniformLocation(prog,'uRenderPixelRatio');
   var uMobile=gl.getUniformLocation(prog,'uMobile');
+  }catch(e){useCanvasFallback();}
+  if(!gl&&!ctx2d)return;
 
   // ── Parse OBJ ────────────────────────────────────────────
   var N = 0;
@@ -3336,11 +3364,14 @@ if(location.protocol==='file:'){
       gl.vertexAttribPointer(attr,size,gl.FLOAT,false,0,0);
       return b;
     }
+    if(gl){
     bufOrig =mkBuf(origArr, aOrig, 3);
     bufDrift=mkBuf(driftArr,aDrift,3);
     bufPhase=mkBuf(phaseArr,aPhase,1);
     bufSize =mkBuf(sizeArr, aSize, 1);
     bufFreed=mkBuf(freedArr,aFreed,1);
+    }
+    layer.dataset.points=String(N);
     refreshScene();
   }
 
@@ -3383,19 +3414,23 @@ if(location.protocol==='file:'){
 
   // load model
   var urls = [
+    '/images/models/myself.obj',
     'https://raw.githubusercontent.com/Keroseny/zeyuwang/main/images/models/myself.obj',
     'https://cdn.jsdelivr.net/gh/Keroseny/zeyuwang@main/images/models/myself.obj'
   ];
   function tryLoad(i){
     if(i>=urls.length){ buildFallback(); return; }
-    fetch(urls[i]).then(function(r){
+    var controller=typeof AbortController==='function'?new AbortController():null;
+    var timeout=controller?setTimeout(function(){controller.abort();},12000):null;
+    fetch(urls[i],controller?{signal:controller.signal}:{}).then(function(r){
       if(!r.ok) throw 0;
       return r.text();
     }).then(function(text){
       var model=parseOBJ(text);
       if(model.points.length<9) throw 0;
+      clearTimeout(timeout);
       buildCloud(model.points,model.normals);
-    }).catch(function(){ tryLoad(i+1); });
+    }).catch(function(){ clearTimeout(timeout);tryLoad(i+1); });
   }
   function buildFallback(){
     var pts=[];
@@ -3522,7 +3557,7 @@ if(location.protocol==='file:'){
       driftArr[k]=origArr[k]*b;driftArr[k+1]=origArr[k+1]*b;driftArr[k+2]=origArr[k+2]*b;
       freedArr[i]=Math.max(t,.0001);freeIndices.push(i);updated=true;
     }
-    if(updated){gl.bindBuffer(gl.ARRAY_BUFFER,bufFreed);gl.bufferSubData(gl.ARRAY_BUFFER,0,freedArr);}
+    if(updated&&gl){gl.bindBuffer(gl.ARRAY_BUFFER,bufFreed);gl.bufferSubData(gl.ARRAY_BUFFER,0,freedArr);}
   }
 
   // Slow shared currents, without converging attractors. Individual variation keeps
@@ -3613,6 +3648,32 @@ if(location.protocol==='file:'){
     targetZ=hoverEngaged?-2.15:-2.4;
     currentZ+=(targetZ-currentZ)*.04;
   }
+  // CPU projection is used only if WebGL cannot initialize or loses context.
+  // The same scan, camera, drag, breathing and erosion state drive both paths.
+  function drawCanvasCloud(m){
+    ctx2d.clearRect(0,0,W,H);
+    if(!N)return;
+    var mobile=innerWidth<=900;
+    var step=Math.max(1,Math.ceil(N/(mobile?6000:12500)));
+    ctx2d.fillStyle='#fff';
+    ctx2d.globalAlpha=.72+.12*breath;
+    ctx2d.beginPath();
+    for(var i=0;i<N;i+=step){
+      var k=i*3,arr=freedArr[i]>0?driftArr:origArr;
+      var scale=freedArr[i]>0?1:1+breath*Math.sin(t*.55+phaseArr[i])*.022+Math.sin(t*1.3+phaseArr[i]*2.1)*.004+Math.cos(t*.9+phaseArr[i])*.003;
+      var x=arr[k]*scale,y=arr[k+1]*scale,z=arr[k+2]*scale;
+      var w=m[3]*x+m[7]*y+m[11]*z+m[15];
+      if(w<=.01)continue;
+      var px=(m[0]*x+m[4]*y+m[8]*z+m[12])/w;
+      var py=(m[1]*x+m[5]*y+m[9]*z+m[13])/w;
+      if(Math.abs(px)>1.05||Math.abs(py)>1.05)continue;
+      var radius=(mobile?.56:.95)*renderPixelRatio*(.8+.15*sizeArr[i]);
+      var sx=(px+1)*W*.5,sy=(1-py)*H*.5;
+      ctx2d.moveTo(sx+radius,sy);
+      ctx2d.arc(sx,sy,radius,0,Math.PI*2);
+    }
+    ctx2d.fill();ctx2d.globalAlpha=1;
+  }
   function frame(now) {
     raf = 0;
     if (!heroVisible || document.hidden) { lastTime = null; return; }
@@ -3620,12 +3681,8 @@ if(location.protocol==='file:'){
     accumulator += Math.min(now - lastTime, 100);
     lastTime = now;
     while (accumulator >= fixedStep) { simulate(); accumulator -= fixedStep; }
-    canvas.style.opacity=String(1-sceneMix*.82);
-    canvas.style.filter=sceneMix>.001?'blur('+(sceneMix*3).toFixed(2)+'px)':'none';
-    gl.clearColor(0,0,0,0);
-    gl.clear(gl.COLOR_BUFFER_BIT);
-    gl.enable(gl.BLEND);
-    gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+    surface.style.opacity=String(1-sceneMix*.82);
+    surface.style.filter=sceneMix>.001?'blur('+(sceneMix*3).toFixed(2)+'px)':'none';
 
     // Camera state is updated by the fixed-step simulation.
     var asp = W/H;
@@ -3638,6 +3695,11 @@ if(location.protocol==='file:'){
     mul(mvp,trm,tmp);
     mul(mvp2,prm,mvp);
 
+    if(gl){
+    gl.clearColor(0,0,0,0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
     gl.uniformMatrix4fv(uMVP,false,mvp2);
     gl.uniform1f(uTime,t);
     gl.uniform1f(uBreath,breath);
@@ -3653,6 +3715,7 @@ if(location.protocol==='file:'){
       gl.bindBuffer(gl.ARRAY_BUFFER,bufFreed); gl.vertexAttribPointer(aFreed,1,gl.FLOAT,false,0,0);
       gl.drawArrays(gl.POINTS,0,N);
     }
+    }else if(ctx2d){drawCanvasCloud(mvp2);}
     var unsettled=Math.abs(targetMix-sceneMix)>.0005 || Math.abs(targetAngle-scrollAngle)>.0005 || Math.abs(targetZ-currentZ)>.0005;
     if(((interactive || aboutMode || freeIndices.length>0) && !reduceMotion.matches) || unsettled)raf=requestAnimationFrame(frame);
     else lastTime=null;
